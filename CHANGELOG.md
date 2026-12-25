@@ -1,6 +1,13 @@
 CHANGELOG
 =========
 
+0.7.1
+-----
+
+* fix State removal when a `stateId` is given
+* do not cascade State removal to the agent
+* compare all inverse functional identifiers when looking up an agent
+
 0.7
 -----
 
