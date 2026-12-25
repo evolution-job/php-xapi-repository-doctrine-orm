@@ -30,38 +30,31 @@ abstract class DoctrineQueryHelper
             return $statementObject;
         }
 
-        $queryBuilder
-            ->select('o')
-            ->from(StatementObject::class, 'o')
-            ->andWhere($queryBuilder->expr()->like('o.type', ':objectType'))
-            ->setParameter('objectType', StatementObject::TYPE_AGENT);
+        $identifiers = array_filter([
+            'accountHomePage' => $statementObject->accountHomePage,
+            'accountName'     => $statementObject->accountName,
+            'mbox'            => $statementObject->mbox,
+            'mboxSha1Sum'     => $statementObject->mboxSha1Sum,
+            'openId'          => $statementObject->openId,
+        ], self::isFilled(...));
 
-        $andX = $queryBuilder->expr()->andX();
-        $parameters = [];
-
-        if ($statementObject->accountName) {
-            $andX->add($queryBuilder->expr()->like('o.accountName', ':accountName'));
-            $parameters['accountName'] = $statementObject->accountName;
-        }
-
-        if ($statementObject->accountHomePage) {
-            $andX->add($queryBuilder->expr()->like('o.accountHomePage', ':accountHomePage'));
-            $parameters['accountHomePage'] = $statementObject->accountHomePage;
-        }
-
-        if ($statementObject->name) {
-            $andX->add($queryBuilder->expr()->like('o.name', ':name'));
-            $parameters['name'] = $statementObject->name;
-        }
-
-        if ($andX->count() === 0) {
+        if ([] === $identifiers) {
             return $statementObject;
         }
 
-        $queryBuilder->andWhere($andX);
+        $queryBuilder
+            ->select('o')
+            ->from(StatementObject::class, 'o')
+            ->andWhere($queryBuilder->expr()->eq('o.type', ':objectType'))
+            ->setParameter('objectType', StatementObject::TYPE_AGENT)
+            ->orderBy('o.identifier', 'ASC');
 
-        foreach ($parameters as $key => $value) {
-            $queryBuilder->setParameter($key, $value);
+        $criteria = $identifiers + array_filter(['name' => $statementObject->name], self::isFilled(...));
+
+        foreach ($criteria as $field => $value) {
+            $queryBuilder
+                ->andWhere($queryBuilder->expr()->eq('o.' . $field, ':' . $field))
+                ->setParameter($field, $value);
         }
 
         if ($actors = $queryBuilder->getQuery()->getResult()) {
@@ -172,5 +165,10 @@ abstract class DoctrineQueryHelper
         } catch (NonUniqueResultException) { }
 
         return $verb;
+    }
+
+    private static function isFilled(?string $value): bool
+    {
+        return null !== $value && '' !== $value;
     }
 }

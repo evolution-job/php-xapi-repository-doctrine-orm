@@ -77,9 +77,16 @@ final class StateRepository extends EntityRepository implements BaseStateReposit
             ->getResult();
     }
 
+    /**
+     * Without a stateId, all matching States are removed.
+     *
+     * {@inheritdoc}
+     */
     public function removeState(State $state, bool $flush = true): void
     {
-        $states = $this->findStates($state);
+        $states = null === $state->stateId
+            ? $this->findStates($state)
+            : array_filter([$this->findState($state)]);
 
         foreach ($states as $foundState) {
             $this->getEntityManager()->remove($foundState);
