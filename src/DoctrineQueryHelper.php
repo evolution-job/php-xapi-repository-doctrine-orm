@@ -78,7 +78,9 @@ abstract class DoctrineQueryHelper
             ->select('o')
             ->from(StatementObject::class, 'o')
             ->andWhere($queryBuilder->expr()->eq('o.activityId', ':activityId'))
-            ->setParameter('activityId', $statementObject->activityId);
+            ->andWhere($queryBuilder->expr()->eq('o.type', ':objectType'))
+            ->setParameter('activityId', $statementObject->activityId)
+            ->setParameter('objectType', StatementObject::TYPE_ACTIVITY);
 
         if ($statementObject->hasActivityName) {
             $queryBuilder
@@ -92,48 +94,34 @@ abstract class DoctrineQueryHelper
                 ->setParameter('activityType', $statementObject->activityType);
         }
 
-        if ($activities = $queryBuilder->getQuery()->getResult()) {
-            return $activities[0]; // Link with first found
-        }
+        // Link with first found: popular activities have thousands of rows
+        $queryBuilder
+            ->orderBy('o.identifier', 'ASC')
+            ->setMaxResults(1);
 
-        return $statementObject;
+        return $queryBuilder->getQuery()->getOneOrNullResult() ?? $statementObject;
     }
 
-    public static function findContext(QueryBuilder $queryBuilder, ?Context $context)
+    /**
+     * Only a context with the same registration and the same content can be shared.
+     */
+    public static function findContext(QueryBuilder $queryBuilder, ?Context $context): ?Context
     {
-        if (!$context instanceof Context) {
+        if (!$context instanceof Context || null === $context->registration || null === $context->fingerprint) {
             return $context;
         }
 
         $queryBuilder
             ->select('c')
             ->from(Context::class, 'c')
-            ->where($queryBuilder->expr()->eq('c.registration', ':id'))
-            ->setParameter('id', $context->registration);
+            ->where($queryBuilder->expr()->eq('c.registration', ':registration'))
+            ->andWhere($queryBuilder->expr()->eq('c.fingerprint', ':fingerprint'))
+            ->setParameter('registration', $context->registration)
+            ->setParameter('fingerprint', $context->fingerprint)
+            ->orderBy('c.identifier', 'ASC')
+            ->setMaxResults(1);
 
-        if ($context->revision) {
-            $queryBuilder
-                ->andWhere($queryBuilder->expr()->eq('c.revision', ':revision'))
-                ->setParameter('revision', $context->revision);
-        }
-
-        if ($context->language) {
-            $queryBuilder
-                ->andWhere($queryBuilder->expr()->eq('c.language', ':language'))
-                ->setParameter('language', $context->language);
-        }
-
-        if ($context->platform) {
-            $queryBuilder
-                ->andWhere($queryBuilder->expr()->eq('c.platform', ':platform'))
-                ->setParameter('platform', $context->platform);
-        }
-
-        if ($contexts = $queryBuilder->getQuery()->getResult()) {
-            return $contexts[0];
-        }
-
-        return $context;
+        return $queryBuilder->getQuery()->getOneOrNullResult() ?? $context;
     }
 
     public static function findVerb(QueryBuilder $queryBuilder, ?Verb $verb): Verb

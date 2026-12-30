@@ -16,8 +16,10 @@ use Doctrine\ORM\Query\Expr;
 use Doctrine\ORM\Query\Expr\Andx;
 use Doctrine\ORM\QueryBuilder;
 use Xabbuh\XApi\Model\Agent;
+use XApi\Repository\Doctrine\Mapping\Context;
 use XApi\Repository\Doctrine\Mapping\Statement;
 use XApi\Repository\Doctrine\Mapping\StatementObject as MappedStatementObject;
+use XApi\Repository\Doctrine\Mapping\Verb;
 use XApi\Repository\Doctrine\Repository\Mapping\StatementRepository as BaseStatementRepository;
 
 /**
@@ -263,16 +265,19 @@ final class StatementRepository extends parentAlias implements BaseStatementRepo
                 $statement->actor = $actor;
             }
 
-            if ($context = DoctrineQueryHelper::findContext($this->getEntityManager()->createQueryBuilder(), $statement->context)) {
-                $statement->context = $context;
-            }
+            $statement->context = $this->resolveContext($statement->context);
 
             if ($object = DoctrineQueryHelper::findActivityStatementObject($this->getEntityManager()->createQueryBuilder(), $statement->object)) {
                 $statement->object = $object;
             }
 
-            if ($verb = DoctrineQueryHelper::findVerb($this->getEntityManager()->createQueryBuilder(), $statement->verb)) {
-                $statement->verb = $verb;
+            $statement->verb = $this->resolveVerb($statement->verb);
+
+            // A Verb is only stored once
+            if (MappedStatementObject::TYPE_SUB_STATEMENT === $statement->object?->type && $statement->object->verb instanceof Verb) {
+                $statement->object->verb = $statement->object->verb->id === $statement->verb->id
+                    ? $statement->verb
+                    : $this->resolveVerb($statement->object->verb);
             }
         }
 
@@ -282,6 +287,25 @@ final class StatementRepository extends parentAlias implements BaseStatementRepo
             $this->getEntityManager()->flush();
         }
     }
+
+    /**
+     * The entities of the statements stored without flush are not in the database yet.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $className
+     * @param callable(T): bool $isSame
+     *
+     * @return T|null
+     */
+    private function findNewEntity(string $className, callable $isSame): ?object
+    {
+        return array_find(
+            $this->getEntityManager()->getUnitOfWork()->getScheduledEntityInsertions(),
+            static fn (object $entity): bool => $entity instanceof $className && $isSame($entity)
+        );
+    }
+
     private function findStatementsRelatedActivities(QueryBuilder $queryBuilder, Expr\Orx $orX): void
     {
         /**
@@ -406,5 +430,24 @@ final class StatementRepository extends parentAlias implements BaseStatementRepo
         }
 
         return $andX;
+    }
+
+    private function resolveContext(?Context $context): ?Context
+    {
+        if (!$context instanceof Context || null === $context->registration || null === $context->fingerprint) {
+            return $context;
+        }
+
+        return $this->findNewEntity(
+            Context::class,
+            static fn (Context $newContext): bool => $newContext->registration === $context->registration
+                && $newContext->fingerprint === $context->fingerprint
+        ) ?? DoctrineQueryHelper::findContext($this->getEntityManager()->createQueryBuilder(), $context);
+    }
+
+    private function resolveVerb(Verb $verb): Verb
+    {
+        return $this->findNewEntity(Verb::class, static fn (Verb $newVerb): bool => $newVerb->id === $verb->id)
+            ?? DoctrineQueryHelper::findVerb($this->getEntityManager()->createQueryBuilder(), $verb);
     }
 }

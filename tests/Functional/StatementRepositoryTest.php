@@ -28,12 +28,17 @@ use Xabbuh\XApi\DataFixtures\StatementFixtures;
 use Xabbuh\XApi\DataFixtures\VerbFixtures;
 use Xabbuh\XApi\Model\Activity;
 use Xabbuh\XApi\Model\Attachment;
+use Xabbuh\XApi\Model\Context;
+use Xabbuh\XApi\Model\ContextActivities;
 use Xabbuh\XApi\Model\IRI;
 use Xabbuh\XApi\Model\LanguageMap;
 use Xabbuh\XApi\Model\Statement as StatementModel;
+use Xabbuh\XApi\Model\StatementId;
 use Xabbuh\XApi\Model\StatementReference;
 use Xabbuh\XApi\Model\StatementsFilter;
+use Xabbuh\XApi\Model\SubStatement;
 use Xabbuh\XApi\Model\Verb;
+use XApi\Repository\Doctrine\Mapping\Context as MappedContext;
 use XApi\Repository\Doctrine\Mapping\Statement;
 use XApi\Repository\Doctrine\Mapping\StatementObject as MappedStatementObject;
 use XApi\Repository\Doctrine\Mapping\Verb as MappedVerb;
@@ -50,6 +55,8 @@ use XApi\Repository\ORM\VerbRepository as OrmVerbRepository;
  */
 class StatementRepositoryTest extends StatementRepositoryTestCase
 {
+    private const string REGISTRATION = '16fd2706-8baf-433b-82eb-8c7fada847da';
+
     public function testTheBinaryContentOfAnAttachmentIsKept(): void
     {
         $content = "\x00\xFF\xFE\x89PNG\r\n";
@@ -87,6 +94,87 @@ class StatementRepositoryTest extends StatementRepositoryTestCase
             $verb = $this->objectManager->getRepository(MappedVerb::class)->findOneBy(['id' => $verbId->getValue()]);
             self::assertSame([null, ['en-US' => 'opened', 'zh-Hant-TW' => 'opened']][$index], $verb->display);
         }
+    }
+
+    public function testEachStatementKeepsItsOwnContext(): void
+    {
+        $repository = new DoctrineStatementRepository($this->repository);
+        $activities = ['quiz-1' => 1, 'quiz-2' => 2, 'none' => 3];
+
+        foreach ($activities as $activity => $index) {
+            $repository->storeStatement(self::statementWithContext($index, 'none' === $activity ? null : $activity));
+            $this->objectManager->clear();
+        }
+
+        foreach ($activities as $activity => $index) {
+            $context = $repository->findStatementById(self::statementId($index))->getContext();
+            $parents = $context?->getContextActivities()?->getParentActivities();
+
+            self::assertSame(self::REGISTRATION, $context?->getRegistration());
+            self::assertSame(
+                'none' === $activity ? null : 'https://example.org/'.$activity,
+                null === $parents ? null : $parents[0]->getId()->getValue()
+            );
+        }
+    }
+
+    public function testTheSameContextIsStoredOnce(): void
+    {
+        $repository = new DoctrineStatementRepository($this->repository);
+
+        $repository->storeStatement(self::statementWithContext(1, 'quiz-1'));
+        $this->objectManager->clear();
+        $repository->storeStatement(self::statementWithContext(2, 'quiz-1'));
+        // Same content for another registration
+        $repository->storeStatement(self::statementWithContext(3, 'quiz-1', '456'));
+        // In the same batch
+        $repository->storeStatement(self::statementWithContext(4, 'quiz-2'), false);
+        $repository->storeStatement(self::statementWithContext(5, 'quiz-2'));
+
+        self::assertSame(3, $this->objectManager->getRepository(MappedContext::class)->count([]));
+    }
+
+    public function testAContextStoredWithoutFingerprintIsNotShared(): void
+    {
+        $statement = Statement::fromModel(self::statementWithContext(1, 'quiz-1'));
+        $statement->context->fingerprint = null;
+        $this->repository->storeStatement($statement);
+
+        new DoctrineStatementRepository($this->repository)->storeStatement(self::statementWithContext(2, 'quiz-1'));
+
+        self::assertSame(2, $this->objectManager->getRepository(MappedContext::class)->count([]));
+    }
+
+    public function testTheVerbOfASubStatementIsStoredOnce(): void
+    {
+        $repository = new DoctrineStatementRepository($this->repository);
+        $verb = new Verb(IRI::fromString('https://example.org/verbs/opened'));
+        $otherVerb = new Verb(IRI::fromString('https://example.org/verbs/planned'));
+        $subStatement = new SubStatement(StatementFixtures::getMinimalStatement()->getActor(), $verb, ActivityFixtures::getTypicalActivity());
+
+        foreach ([$verb, $otherVerb, $otherVerb] as $index => $statementVerb) {
+            $repository->storeStatement(
+                StatementFixtures::getMinimalStatement(self::statementId($index)->getValue())
+                    ->withVerb($statementVerb)
+                    ->withObject($subStatement)
+            );
+            $this->objectManager->clear();
+        }
+
+        $object = $repository->findStatementById(self::statementId(2))->getObject();
+        self::assertInstanceOf(SubStatement::class, $object);
+        self::assertTrue($verb->equals($object->getVerb()));
+        self::assertSame(2, $this->objectManager->getRepository(MappedVerb::class)->count([]));
+    }
+
+    public function testANewVerbCanBeUsedSeveralTimesInABatch(): void
+    {
+        $repository = new DoctrineStatementRepository($this->repository);
+
+        $repository->storeStatement(self::statementWithContext(1, 'quiz-1'), false);
+        $repository->storeStatement(self::statementWithContext(2, 'quiz-1'));
+
+        self::assertSame(1, $this->objectManager->getRepository(MappedVerb::class)->count([]));
     }
 
     public function testStatementListsExcludeVoidedStatements(): void
@@ -309,5 +397,23 @@ class StatementRepositoryTest extends StatementRepositoryTestCase
         }
 
         parent::cleanDatabase();
+    }
+
+    private static function statementId(int $index): StatementId
+    {
+        return StatementId::fromString('12345678-1234-5678-8234-56781234567'.$index);
+    }
+
+    private static function statementWithContext(int $index, ?string $parentActivity, string $registration = self::REGISTRATION): StatementModel
+    {
+        $context = new Context()->withRegistration($registration);
+
+        if (null !== $parentActivity) {
+            $context = $context->withContextActivities(
+                new ContextActivities([new Activity(IRI::fromString('https://example.org/'.$parentActivity))])
+            );
+        }
+
+        return StatementFixtures::getMinimalStatement(self::statementId($index)->getValue())->withContext($context);
     }
 }

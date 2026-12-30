@@ -18,6 +18,8 @@
         <field name="platform" type="string" nullable="true" />
         <field name="language" type="string" column="`language`" nullable="true" />
         <field name="statement" type="string" nullable="true" />
+        <!-- content of the context: only the identical ones are shared -->
+        <field name="fingerprint" type="string" length="64" nullable="true" />
 
         <one-to-one field="instructor" target-entity="XApi\Repository\Doctrine\Mapping\StatementObject">
             <cascade>

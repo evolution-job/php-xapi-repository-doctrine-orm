@@ -1,6 +1,15 @@
 CHANGELOG
 =========
 
+0.7.4
+-----
+
+* only share a Context between the Statements that have the same one: the activities, extensions,
+  instructor and team of the next Statements of a registration were lost
+  (new `xapi_context.fingerprint` column: update the schema of your database)
+* accept a SubStatement whose Verb is already stored, and a new Verb used several times in a batch
+* only load the first matching Activity or Context when a Statement is stored
+
 0.7.3
 -----
 
