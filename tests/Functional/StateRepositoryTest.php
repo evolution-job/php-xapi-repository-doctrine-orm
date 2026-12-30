@@ -45,6 +45,7 @@ class StateRepositoryTest extends StateRepositoryTestCase
         $stateModel = StateFixtures::getMinimalState();
         $state = State::fromModel($stateModel);
         $since = new DateTimeImmutable('2024-01-01T00:00:00+00:00');
+        $state->registrationId = '';
         $state->updatedAt = $since;
 
         $this->objectManager->persist($state);
@@ -85,6 +86,34 @@ class StateRepositoryTest extends StateRepositoryTestCase
 
         self::assertSame([], $this->remainingStates());
         self::assertSame(1, $this->countAgents());
+    }
+
+    public function testRegistrationsDoNotShareTheirStates(): void
+    {
+        $agent = self::accountAgent('learner');
+        $this->storeStates($agent, ['r1' => ['s1'], 'r2' => ['s1'], 'r3' => ['s1']]);
+        self::assertSame(['r1/s1' => 'data', 'r2/s1' => 'data', 'r3/s1' => 'data'], $this->storedData());
+
+        $this->repository->storeState(self::createState($agent, 's1', 'r2', 'changed'));
+        self::assertSame(['r1/s1' => 'data', 'r2/s1' => 'changed', 'r3/s1' => 'data'], $this->storedData());
+
+        $this->repository->removeState(self::createState($agent, 's1', 'r1'));
+        self::assertSame(['r2/s1' => 'changed', 'r3/s1' => 'data'], $this->storedData());
+    }
+
+    public function testAStateWithoutRegistrationDoesNotReplaceTheOthers(): void
+    {
+        $agent = self::accountAgent('learner');
+        $this->storeStates($agent, ['r1' => ['s1']]);
+
+        foreach (['first', 'second'] as $data) {
+            $this->repository->storeState(self::createState($agent, 's1', null, $data));
+            self::assertSame(['/s1' => $data, 'r1/s1' => 'data'], $this->storedData());
+        }
+
+        $states = $this->repository->findBy(['registrationId' => '']);
+        self::assertCount(1, $states);
+        self::assertNull($states[0]->getModel()->getRegistrationId());
     }
 
     #[DataProvider('provideAgentsSharingTheSameName')]
@@ -196,9 +225,9 @@ class StateRepositoryTest extends StateRepositoryTestCase
         );
     }
 
-    private static function createState(Agent $agent, ?string $stateId, string $registrationId): State
+    private static function createState(Agent $agent, ?string $stateId, ?string $registrationId, string $data = 'data'): State
     {
-        return State::fromModel(new StateModel(ActivityFixtures::getTypicalActivity(), $agent, $stateId, $registrationId, 'data', 'text/plain'));
+        return State::fromModel(new StateModel(ActivityFixtures::getTypicalActivity(), $agent, $stateId, $registrationId, $data, 'text/plain'));
     }
 
     private function countAgents(): int
@@ -220,6 +249,22 @@ class StateRepositoryTest extends StateRepositoryTestCase
         sort($states);
 
         return $states;
+    }
+
+    /**
+     * @return array<string, string> Data by registration and state id
+     */
+    private function storedData(): array
+    {
+        $this->objectManager->clear();
+
+        $data = [];
+        foreach ($this->repository->findAll() as $state) {
+            $data[$state->registrationId . '/' . $state->stateId] = $state->data;
+        }
+        ksort($data);
+
+        return $data;
     }
 
     /**

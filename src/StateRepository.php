@@ -106,7 +106,14 @@ final class StateRepository extends EntityRepository implements BaseStateReposit
             $state->agent = $agent;
         }
 
-        $foundState = $this->findState($state);
+        // The complete key: a state without registration must not replace the state of a registration
+        $state->registrationId ??= '';
+        $foundState = $this->findOneBy([
+            'activityId'     => $state->activityId,
+            'agent'          => $state->agent,
+            'registrationId' => $state->registrationId,
+            'stateId'        => $state->stateId,
+        ]);
         $now = new DateTimeImmutable();
 
         if ($foundState instanceof State) { // Update

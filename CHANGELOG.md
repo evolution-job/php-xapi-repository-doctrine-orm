@@ -1,6 +1,13 @@
 CHANGELOG
 =========
 
+0.7.2
+-----
+
+* add the registration to the key of the States: the same `stateId` can be stored
+  for several registrations, and is updated or removed for one registration only
+* a State stored without registration no longer replaces the State of a registration
+
 0.7.1
 -----
 

@@ -6,6 +6,11 @@
     <entity name="XApi\Repository\Doctrine\Mapping\State" repository-class="XApi\Repository\ORM\StateRepository"
             table="xapi_state">
 
+        <!-- Empty for the states without registration -->
+        <id name="registrationId" type="string" column="`registration`">
+            <generator strategy="NONE" />
+        </id>
+
         <id name="activityId" type="string">
             <generator strategy="NONE" />
         </id>
@@ -26,8 +31,6 @@
         </many-to-one>
 
         <field name="data" type="text" column="`data`" nullable="true" />
-
-        <field name="registrationId" type="string" column="`registration`" nullable="true" />
 
         <field name="updatedAt" type="datetime_immutable" column="updated_at" nullable="true" />
 
