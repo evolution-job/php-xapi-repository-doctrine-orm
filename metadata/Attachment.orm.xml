@@ -16,7 +16,7 @@
         <field name="hasDescription" type="boolean" />
         <field name="description" type="json" column="`description`" nullable="true" />
         <field name="fileUrl" type="string" nullable="true" />
-        <field name="content" type="text" nullable="true" />
+        <field name="content" type="blob" nullable="true" />
 
         <many-to-one field="statement" target-entity="XApi\Repository\Doctrine\Mapping\Statement" inversed-by="attachments">
             <cascade>

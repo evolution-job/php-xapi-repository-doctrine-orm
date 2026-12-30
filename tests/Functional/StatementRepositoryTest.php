@@ -27,6 +27,7 @@ use Xabbuh\XApi\DataFixtures\DefinitionFixtures;
 use Xabbuh\XApi\DataFixtures\StatementFixtures;
 use Xabbuh\XApi\DataFixtures\VerbFixtures;
 use Xabbuh\XApi\Model\Activity;
+use Xabbuh\XApi\Model\Attachment;
 use Xabbuh\XApi\Model\IRI;
 use Xabbuh\XApi\Model\LanguageMap;
 use Xabbuh\XApi\Model\Statement as StatementModel;
@@ -49,6 +50,45 @@ use XApi\Repository\ORM\VerbRepository as OrmVerbRepository;
  */
 class StatementRepositoryTest extends StatementRepositoryTestCase
 {
+    public function testTheBinaryContentOfAnAttachmentIsKept(): void
+    {
+        $content = "\x00\xFF\xFE\x89PNG\r\n";
+        $attachment = new Attachment(
+            IRI::fromString('https://example.org/usage'),
+            'image/png',
+            strlen($content),
+            hash('sha256', $content),
+            LanguageMap::create(['en' => 'Image']),
+            content: $content
+        );
+        $statement = StatementFixtures::getMinimalStatement()->withAttachments([$attachment]);
+        new DoctrineStatementRepository($this->repository)->storeStatement($statement);
+        $this->objectManager->clear();
+
+        $mappedStatement = $this->repository->findStatement(['id' => $statement->getId()->getValue()]);
+
+        // Twice: a stream must not be read from its end
+        self::assertSame($content, $mappedStatement->getModel()->getAttachments()[0]->getContent());
+        self::assertSame($content, $mappedStatement->getModel()->getAttachments()[0]->getContent());
+    }
+
+    public function testTheDisplayOfAVerbOnlyKeepsLanguages(): void
+    {
+        $verbId = IRI::fromString('https://example.org/verbs/opened');
+        $repository = new DoctrineStatementRepository($this->repository);
+
+        foreach ([['stateId=1&agent=2' => 'opened'], ['en-US' => 'opened', 'zh-Hant-TW' => 'opened', 'a b' => 'opened', '' => 'opened']] as $index => $display) {
+            $repository->storeStatement(
+                StatementFixtures::getMinimalStatement('12345678-1234-5678-8234-56781234567'.$index)
+                    ->withVerb(new Verb($verbId, LanguageMap::create($display)))
+            );
+            $this->objectManager->clear();
+
+            $verb = $this->objectManager->getRepository(MappedVerb::class)->findOneBy(['id' => $verbId->getValue()]);
+            self::assertSame([null, ['en-US' => 'opened', 'zh-Hant-TW' => 'opened']][$index], $verb->display);
+        }
+    }
+
     public function testStatementListsExcludeVoidedStatements(): void
     {
         $statement = StatementFixtures::getMinimalStatement('12345678-1234-5678-8234-567812345678');

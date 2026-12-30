@@ -1,6 +1,15 @@
 CHANGELOG
 =========
 
+0.7.3
+-----
+
+* store the content of the attachments in a binary column (`xapi_attachment.content`):
+  update the schema of your database
+* accept a Verb without `display` (`xapi_verb.display` is nullable): update the schema
+  of your database
+* only keep language tags in the display of the Verbs
+
 0.7.2
 -----
 
